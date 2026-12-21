@@ -5,6 +5,14 @@
     "version": "0.2.0",
     "configurations": [
         {
+            // Gerçek telefon için: web API'sine bilgisayarın Wi-Fi IP'si ile bağlanır.
+            // IP değişirse (ipconfig -> Wi-Fi IPv4) buradaki adresi güncelle.
+            "name": "BookNest (telefon)",
+            "request": "launch",
+            "type": "dart",
+            "toolArgs": ["--dart-define=API_ADRES=http://10.62.35.79:5084"]
+        },
+        {
             "name": "BookNestios",
             "request": "launch",
             "type": "dart"
