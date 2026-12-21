@@ -1,6 +1,6 @@
 {
-    "name": "kitap_takip",
-    "short_name": "kitap_takip",
+    "name": "BookNest",
+    "short_name": "BookNest",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
