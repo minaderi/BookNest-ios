@@ -184,6 +184,24 @@ class ApiServisi {
     return OturumModel.fromApi(_json(cevap) as Map<String, dynamic>);
   }
 
+  // POST /api/auth/change-password -> giriş yapmış kullanıcının şifresini
+  // değiştirir (webdeki hesabın şifresi de değişir). Eski şifre yanlışsa
+  // ya da yeni şifre kurallara uymuyorsa ApiHatasi fırlatır.
+  static Future<void> sifreDegistir(String eskiSifre, String yeniSifre) async {
+    final cevap = await http
+        .post(
+          _adres('/api/auth/change-password'),
+          headers: _basliklar,
+          body: jsonEncode({
+            'currentPassword': eskiSifre,
+            'newPassword': yeniSifre,
+          }),
+        )
+        .timeout(_zamanAsimi);
+
+    if (cevap.statusCode != 200) throw ApiHatasi(_hataMesaji(cevap));
+  }
+
   // POST /api/auth/register -> yeni hesap açar (webde de geçerli olur)
   static Future<OturumModel> kayitOl(
     String kullaniciAdi,

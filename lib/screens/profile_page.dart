@@ -534,24 +534,11 @@ class _ProfilePageState extends State<ProfilePage> {
     });
   }
 
+  // Şifre web API'si üzerinden değişir: webdeki hesabın şifresi de değişir
   Future<void> _showChangePasswordDialog(BuildContext context) async {
-    final kullanici = _registeredUsers[_userEmail];
-    if (kullanici == null) {
-      _mesajGoster(
-        'Coming soon. For now, change your password on the website.',
-      );
-      return;
-    }
-
     final kaydedildi = await showDialog<bool>(
       context: context,
-      builder: (_) => _SifreDegistirmeDialogu(
-        mevcutSifre: kullanici['password'] ?? '',
-        onKaydet: (yeniSifre) async {
-          kullanici['password'] = yeniSifre;
-          await KullaniciDeposu.kullanicilariKaydet(_registeredUsers);
-        },
-      ),
+      builder: (_) => const _SifreDegistirmeDialogu(),
     );
     if (kaydedildi == true) {
       _mesajGoster('Password updated successfully!');
@@ -754,14 +741,9 @@ class _SifreSifirlamaDialoguState extends State<_SifreSifirlamaDialogu> {
 
 // ŞİFRE DEĞİŞTİRME PENCERESİ
 // Hatalar ilgili kutunun altında gösterilir, pencere ancak başarılı olunca kapanır.
+// Eski şifrenin doğruluğunu web kontrol eder; yanlışsa mesaj eski şifre kutusunda çıkar.
 class _SifreDegistirmeDialogu extends StatefulWidget {
-  final String mevcutSifre;
-  final Future<void> Function(String yeniSifre) onKaydet;
-
-  const _SifreDegistirmeDialogu({
-    required this.mevcutSifre,
-    required this.onKaydet,
-  });
+  const _SifreDegistirmeDialogu();
 
   @override
   State<_SifreDegistirmeDialogu> createState() =>
@@ -791,13 +773,8 @@ class _SifreDegistirmeDialoguState extends State<_SifreDegistirmeDialogu> {
     final yeni = _yeniController.text;
     final tekrar = _tekrarController.text;
 
-    String? eskiHata;
-    if (eski.isEmpty) {
-      eskiHata = 'Please fill in all fields';
-    } else if (eski != widget.mevcutSifre) {
-      eskiHata = 'Old password is incorrect';
-    }
-    final yeniHata = _yeniSifreHatasi(yeni, eskiSifre: widget.mevcutSifre);
+    final eskiHata = eski.isEmpty ? 'Please fill in all fields' : null;
+    final yeniHata = _yeniSifreHatasi(yeni, eskiSifre: eski);
     final tekrarHata = _sifreTekrarHatasi(yeni, tekrar);
 
     setState(() {
@@ -808,7 +785,29 @@ class _SifreDegistirmeDialoguState extends State<_SifreDegistirmeDialogu> {
     if (eskiHata != null || yeniHata != null || tekrarHata != null) return;
 
     setState(() => _kaydediliyor = true);
-    await widget.onKaydet(yeni);
+    try {
+      await ApiServisi.sifreDegistir(eski, yeni);
+    } on ApiHatasi catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _kaydediliyor = false;
+        // Eski şifre hatası eski şifre kutusunda, diğerleri yeni şifre kutusunda
+        if (e.mesaj.toLowerCase().contains('old password')) {
+          _eskiHata = e.mesaj;
+        } else {
+          _yeniHata = e.mesaj;
+        }
+      });
+      return;
+    } catch (_) {
+      // Zaman aşımı / ağ hatası
+      if (!mounted) return;
+      setState(() {
+        _kaydediliyor = false;
+        _yeniHata = 'Could not reach the server. Please try again.';
+      });
+      return;
+    }
     if (!mounted) return;
     Navigator.pop(context, true);
   }
