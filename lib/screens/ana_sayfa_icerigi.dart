@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/kitap_model.dart';
+import '../services/kitap_yoneticisi.dart';
 import '../widgets/kapak_resmi.dart';
 import '../widgets/raf_secimi_sheet.dart';
 import 'liste_detay_sayfasi.dart';
@@ -10,9 +11,32 @@ class AnaSayfaIcerigi extends StatelessWidget {
 
   const AnaSayfaIcerigi({super.key, required this.listeler});
 
+  // Aşağı çekince veritabanındaki yeni kitapları getirir
+  Future<void> _yenile(BuildContext context) async {
+    try {
+      await KitapYoneticisi.instance.yenile();
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not refresh books. Is the server running?'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: () => _yenile(context),
+      child: _buildListeler(),
+    );
+  }
+
+  Widget _buildListeler() {
     return ListView.builder(
+      // Liste kısa olsa bile aşağı çekilebilsin
+      physics: const AlwaysScrollableScrollPhysics(),
       itemCount: listeler.length,
       itemBuilder: (context, listeIndex) {
         final listeModel = listeler[listeIndex];
@@ -26,10 +50,8 @@ class AnaSayfaIcerigi extends StatelessWidget {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 itemCount: listeModel.kitaplar.length,
-                itemBuilder: (context, kitapIndex) => _buildKitapKapagi(
-                  context,
-                  listeModel.kitaplar[kitapIndex],
-                ),
+                itemBuilder: (context, kitapIndex) =>
+                    _buildKitapKapagi(context, listeModel.kitaplar[kitapIndex]),
               ),
             ),
           ],
@@ -38,7 +60,10 @@ class AnaSayfaIcerigi extends StatelessWidget {
     );
   }
 
-  Widget _buildListeBasligi(BuildContext context, KitapListesiModel listeModel) {
+  Widget _buildListeBasligi(
+    BuildContext context,
+    KitapListesiModel listeModel,
+  ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
       child: Row(
@@ -93,10 +118,7 @@ class AnaSayfaIcerigi extends StatelessWidget {
               kitap.baslik,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
             ),
             Text(
               kitap.yazar,

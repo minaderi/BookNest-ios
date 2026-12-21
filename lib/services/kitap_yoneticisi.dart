@@ -58,61 +58,123 @@ class KitapYoneticisi extends ChangeNotifier {
 
   bool _apiYuklendi = false;
 
+  // Veritabanındaki kategorilerden oluşturulan listelerin başlıkları.
+  // Yenilemede sadece bu listelere kitap eklenir; elle açılan listelere dokunulmaz.
+  final Set<String> _kategoriListeleri = {};
+
   // Web API'sinden kitapları çeker ve kategorilerine göre
   // elle eklenen listelerin ALTINA yeni listeler olarak ekler.
   // Elle eklenen listelere dokunmaz. Web kapalıysa sessizce geçer.
+  // Uygulama açılırken bir kez çağrılır.
   Future<void> apidenYukle() async {
     if (_apiYuklendi) return;
     try {
-      final kitaplar = await ApiServisi.kitaplariGetir();
-
-      // Webden gelen kitaplar, anahtarına (başlık|yazar) göre
-      final webKitaplari = {for (final k in kitaplar) _anahtar(k): k};
-
-      // Elle eklenen listelerde olup veritabanında da bulunan kitaplara
-      // veritabanı numarasını (id) ver: numarasız kitap rafa/favoriye
-      // eklenince webe kaydedilemiyordu. Kapak ve açıklama aynı kalır.
-      for (final liste in _listeler) {
-        // Admin panelinden veritabanından silinmiş örnek kitaplar görünmesin
-        liste.kitaplar.removeWhere(
-          (k) => k.id == null && !webKitaplari.containsKey(_anahtar(k)),
-        );
-        for (var i = 0; i < liste.kitaplar.length; i++) {
-          final yerel = liste.kitaplar[i];
-          final web = webKitaplari[_anahtar(yerel)];
-          if (yerel.id != null || web == null) continue;
-          liste.kitaplar[i] = KitapModel(
-            id: web.id,
-            baslik: yerel.baslik,
-            yazar: yerel.yazar,
-            resimYolu: yerel.resimYolu.isNotEmpty
-                ? yerel.resimYolu
-                : web.resimYolu,
-            aciklama: yerel.aciklama.isNotEmpty ? yerel.aciklama : web.aciklama,
-            tur: yerel.tur.isNotEmpty ? yerel.tur : web.tur,
-          );
-        }
-      }
-
-      // Elle eklenen listelerde zaten olan kitabı ikinci kez gösterme
-      final mevcut = tumKitaplar.map(_anahtar).toSet();
-
-      final Map<String, List<KitapModel>> kategoriler = {};
-      for (final kitap in kitaplar) {
-        if (mevcut.contains(_anahtar(kitap))) continue;
-        final kategori = kitap.tur.isEmpty ? 'Other' : kitap.tur;
-        kategoriler.putIfAbsent(kategori, () => []).add(kitap);
-      }
-
-      kategoriler.forEach((kategori, liste) {
-        _listeler.add(KitapListesiModel(baslik: kategori, kitaplar: liste));
-      });
-
-      _apiYuklendi = true;
-      notifyListeners();
+      await _veritabanindanGuncelle();
     } catch (e) {
       debugPrint('Veritabanından kitaplar alınamadı: $e');
     }
+  }
+
+  // Ana sayfa aşağı çekilince: webde eklenen kitapları getirir, silinenleri
+  // kaldırır. Bellekteki listeler (elle açılan, adı değiştirilen) korunur.
+  // Web'e ulaşılamazsa hata fırlatır (ekranda mesaj gösterilsin diye).
+  Future<void> yenile() => _veritabanindanGuncelle();
+
+  Future<void> _veritabanindanGuncelle() async {
+    final kitaplar = await ApiServisi.kitaplariGetir();
+
+    // Webden gelen kitaplar, anahtarına (başlık|yazar) göre
+    final webKitaplari = {for (final k in kitaplar) _anahtar(k): k};
+    final webIdleri = {for (final k in kitaplar) k.id};
+
+    // Örnek listelerdeki kitaplardan, daha önce veritabanında olmadığı için
+    // gizlenen ama artık eklenmiş olanları eski yerlerine geri koy
+    for (final ornek in anaSayfaListeleri) {
+      final liste = _listeler
+          .where((l) => l.baslik == ornek.baslik)
+          .firstOrNull;
+      if (liste == null) continue;
+      for (var i = 0; i < ornek.kitaplar.length; i++) {
+        final kitap = ornek.kitaplar[i];
+        if (!webKitaplari.containsKey(_anahtar(kitap))) continue;
+        if (liste.kitaplar.any((k) => _anahtar(k) == _anahtar(kitap))) {
+          continue;
+        }
+        liste.kitaplar.insert(i.clamp(0, liste.kitaplar.length), kitap);
+      }
+    }
+
+    // Webde silinmiş kitaplar (başka biri silmiş olabilir) listelerden çıksın
+    for (final liste in _listeler) {
+      liste.kitaplar.removeWhere(
+        (k) => k.id != null && !webIdleri.contains(k.id),
+      );
+    }
+
+    // Kategori listelerindeki kitaplar webdeki güncel haliyle gösterilsin
+    // (ör. açıklaması sonradan eklenen kitaplar)
+    final webIdIle = {for (final k in kitaplar) k.id: k};
+    for (final liste in _listeler) {
+      if (!_kategoriListeleri.contains(liste.baslik)) continue;
+      for (var i = 0; i < liste.kitaplar.length; i++) {
+        final guncel = webIdIle[liste.kitaplar[i].id];
+        if (guncel != null) liste.kitaplar[i] = guncel;
+      }
+    }
+
+    // Elle eklenen listelerde olup veritabanında da bulunan kitaplara
+    // veritabanı numarasını (id) ver: numarasız kitap rafa/favoriye
+    // eklenince webe kaydedilemiyordu. Kapak ve açıklama aynı kalır.
+    for (final liste in _listeler) {
+      // Admin panelinden veritabanından silinmiş örnek kitaplar görünmesin
+      liste.kitaplar.removeWhere(
+        (k) => k.id == null && !webKitaplari.containsKey(_anahtar(k)),
+      );
+      for (var i = 0; i < liste.kitaplar.length; i++) {
+        final yerel = liste.kitaplar[i];
+        final web = webKitaplari[_anahtar(yerel)];
+        if (yerel.id != null || web == null) continue;
+        liste.kitaplar[i] = KitapModel(
+          id: web.id,
+          baslik: yerel.baslik,
+          yazar: yerel.yazar,
+          resimYolu: yerel.resimYolu.isNotEmpty
+              ? yerel.resimYolu
+              : web.resimYolu,
+          aciklama: yerel.aciklama.isNotEmpty ? yerel.aciklama : web.aciklama,
+          tur: yerel.tur.isNotEmpty ? yerel.tur : web.tur,
+        );
+      }
+    }
+
+    // Elle eklenen listelerde zaten olan kitabı ikinci kez gösterme
+    final mevcut = tumKitaplar.map(_anahtar).toSet();
+
+    final Map<String, List<KitapModel>> kategoriler = {};
+    for (final kitap in kitaplar) {
+      if (mevcut.contains(_anahtar(kitap))) continue;
+      final kategori = kitap.tur.isEmpty ? 'Other' : kitap.tur;
+      kategoriler.putIfAbsent(kategori, () => []).add(kitap);
+    }
+
+    kategoriler.forEach((kategori, liste) {
+      // Bu kategorinin listesi daha önce oluşturulduysa yeni kitapları ona ekle
+      final varOlan = _listeler
+          .where(
+            (l) =>
+                l.baslik == kategori && _kategoriListeleri.contains(kategori),
+          )
+          .firstOrNull;
+      if (varOlan != null) {
+        varOlan.kitaplar.addAll(liste);
+      } else {
+        _listeler.add(KitapListesiModel(baslik: kategori, kitaplar: liste));
+        _kategoriListeleri.add(kategori);
+      }
+    });
+
+    _apiYuklendi = true;
+    notifyListeners();
   }
 
   // ---------------- KİTAP İŞLEMLERİ (admin) ----------------
@@ -150,7 +212,11 @@ class KitapYoneticisi extends ChangeNotifier {
       final guncel = await ApiServisi.kitapGuncelle(id, {
         'title': sec(yeniHali.baslik, eski.baslik, web['title']),
         'author': sec(yeniHali.yazar, eski.yazar, web['author']),
-        'description': sec(yeniHali.aciklama, eski.aciklama, web['description']),
+        'description': sec(
+          yeniHali.aciklama,
+          eski.aciklama,
+          web['description'],
+        ),
         'coverImageUrl': sec(
           yeniHali.resimYolu,
           eski.resimYolu,
